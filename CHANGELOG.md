@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2027-01-01)
 
 - **HTTPS transport** (`TRANSPORT=https`): SSH over ordinary HTTPS requests, for sandboxes whose proxy blocks WebSocket. New bridge `http-bridge.py` (Python standard library only) and client `client/https-proxy.js` (Node 18+, honors `HTTPS_PROXY`/`NO_PROXY`). WebSocket remains the default, and existing installs and configs keep working.
 - **Shared Funnel port** (`FUNNEL_SHARED=yes`): adds the agent's path next to what the port already publishes, and uninstall removes only that path. A port that is private to the tailnet is never shared, because that would put its other paths on the internet.
