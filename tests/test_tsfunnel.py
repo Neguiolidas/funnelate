@@ -1,7 +1,21 @@
 """tsfunnel.py against an imitation of tailscaled's local API (Unix socket, ETag/If-Match). Needs root,
 because tsfunnel.py only reads path files that belong to root."""
-import contextlib, copy, hashlib, http.server, importlib.util, io, json, os, pathlib, secrets, shutil, socket
-import socketserver, ssl, subprocess, sys, tempfile, threading, unittest
+import contextlib
+import copy
+import hashlib
+import http.server
+import importlib.util
+import io
+import json
+import os
+import pathlib
+import shutil
+import socketserver
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))

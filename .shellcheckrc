@@ -1,0 +1,12 @@
+# shellcheck settings for this repository.
+#
+# Disabled on purpose, with the reason:
+#   SC2015  "A && B || C is not if-then-else" - the scripts use it as the intended idiom
+#           for "check, then fail", where B cannot fail (fail exits).
+#   SC2034  "appears unused" - the config parser and the manifest loops set variables that
+#           are read later through printf -v, indirect names or a case branch.
+#   SC2174  "mkdir -p with -m only applies to the deepest directory" - the parent /run always
+#           exists on the machine this runs on; only /run/sshd is created.
+#   SC2013  "for over $(...)" - the manifest holds absolute paths, one per line, and the loop
+#           deliberately never expands a directory (uninstall never removes a tree).
+disable=SC2015,SC2034,SC2174,SC2013

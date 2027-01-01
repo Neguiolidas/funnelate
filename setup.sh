@@ -8,7 +8,7 @@ umask 022
 # ===== COMMON BLOCK (identical in setup.sh, uninstall.sh and check.sh) =====
 # root runs nothing that the caller's environment chose, even under "sudo -E"
 PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH
-unset CDPATH TMPDIR OPENSSL_CONF OPENSSL_MODULES OPENSSL_ENGINES ${!PYTHON@}
+unset CDPATH TMPDIR OPENSSL_CONF OPENSSL_MODULES OPENSSL_ENGINES "${!PYTHON@}"
 fail() { echo "STOP: $*" >&2; exit 1; }
 D="$(cd "$(dirname "$0")" && pwd)"
 H="$D/tsfunnel.py"
@@ -190,9 +190,9 @@ check_chain() {  # positive, exact proof of the chain; any difference stops
   [ "${MS:-0}" -gt 0 ] && [ "${MW:-0}" -gt 0 ] || fail "service without a process"
   # OpenSSH rewrites the listener title (setproctitle): "sshd: <original argv> [listener] N of 4-10 startups",
   # padded with NULs. 4-10 comes from MaxStartups 4:50:10 above. Anchored form only.
-  a=$(tr '\0' ' ' < /proc/$MS/cmdline)
+  a=$(tr '\0' ' ' < /proc/"$MS"/cmdline)
   [[ $a =~ ^sshd:\ /usr/sbin/sshd\ -D\ -f\ $CFG\ \[listener\]\ [0-9]+\ of\ 4-10\ startups\ *$ ]] || fail "the agent sshd process is not the listener of /usr/sbin/sshd -D -f $CFG (title: $a)"
-  a=$(tr '\0' ' ' < /proc/$MW/cmdline)
+  a=$(tr '\0' ' ' < /proc/"$MW"/cmdline)
   if [ "$TRANSPORT" = https ]; then
     [ "$a" = "/usr/bin/python3 -IS $BF 127.0.0.1:$PB 127.0.0.1:$PS " ] || fail "the bridge process is not exactly $BF 127.0.0.1:$PB 127.0.0.1:$PS"
   else
@@ -242,7 +242,7 @@ if [ "$FUNNEL_SHARED" = yes ]; then
 else
   python3 "$H" port-free "$PF" || fail "port $PF is already used in serve/Funnel (sudo tailscale serve status --json); nothing was changed. To add the path next to what is there, set FUNNEL_SHARED=yes in $CONF. A local program listening on $PF does not count: Funnel is served by tailscaled, not by that local port"
 fi
-for n in "$F" "$MANM" "$CFG" "$HK" "$HK.pub" "$KD" "$US" "$UW" "$BF" "$US.d" "$UW.d" /run/funnelate-$U-sshd.pid /etc/systemd/system/*.wants/funnelate-$U-sshd.service /etc/systemd/system/*.wants/funnelate-$U-bridge.service ${SLICE:+"$SLICE"}; do
+for n in "$F" "$MANM" "$CFG" "$HK" "$HK.pub" "$KD" "$US" "$UW" "$BF" "$US.d" "$UW.d" /run/funnelate-$U-sshd.pid /etc/systemd/system/*.wants/funnelate-"$U"-sshd.service /etc/systemd/system/*.wants/funnelate-"$U"-bridge.service ${SLICE:+"$SLICE"}; do
   exists "$n" && fail "$n already exists (an earlier install? run uninstall.sh first)"
 done
 for n in "funnelate-$U-sshd.service" "funnelate-$U-bridge.service"; do systemctl cat "$n" >/dev/null 2>&1 && fail "unit $n already exists"; done

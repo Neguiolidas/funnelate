@@ -1,0 +1,8 @@
+include LICENSE README.md CHANGELOG.md
+include tsfunnel.py http-bridge.py
+include install.sh setup.sh check.sh uninstall.sh handoff.sh
+recursive-include client *
+recursive-include docs *
+recursive-include tests *
+recursive-include .claude-plugin *
+global-exclude __pycache__ *.pyc

@@ -1,6 +1,11 @@
 """install.sh when a config is already there. Runs a copy whose system paths point into a temporary
 directory, with setup.sh and the system programs replaced by stubs. Needs root, like install.sh."""
-import os, pathlib, shutil, subprocess, tempfile, unittest
+import os
+import pathlib
+import shutil
+import subprocess
+import tempfile
+import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 USER = "nobody"                                    # exists everywhere, so no account is created
@@ -95,9 +100,9 @@ class Install(unittest.TestCase):
 
     def test_every_root_script_sets_its_environment_first(self):
         for name in ("install.sh", "setup.sh", "uninstall.sh", "check.sh", "handoff.sh"):
-            code = [l for l in (ROOT / name).read_text().splitlines() if l and not l.startswith("#")]
+            code = [line for line in (ROOT / name).read_text().splitlines() if line and not line.startswith("#")]
             self.assertRegex(code[0], "^set "); i = code.index("PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH")
-            self.assertLessEqual(set(l.split()[0] for l in code[:i]), {"set", "umask"}, name)
+            self.assertLessEqual(set(line.split()[0] for line in code[:i]), {"set", "umask"}, name)
             self.assertTrue(code[i + 1].startswith("unset CDPATH TMPDIR OPENSSL_CONF"), name)
 
 

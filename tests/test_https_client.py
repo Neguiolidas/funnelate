@@ -4,8 +4,26 @@ What stands between them here is a small imitation of Funnel (TLS, secret path, 
 answers buffered) that can also lose, cut and repeat requests, and a CONNECT proxy like the ones
 sandboxes use. Needs ssh, sshd, ssh-keygen, openssl and node. Runs as any user, on loopback only.
 """
-import getpass, hashlib, http.client, http.server, os, pathlib, pty, random, re, select, shutil, socket
-import socketserver, ssl, subprocess, sys, tempfile, threading, time, unittest
+import getpass
+import hashlib
+import http.client
+import http.server
+import os
+import pathlib
+import pty
+import random
+import re
+import select
+import shutil
+import socket
+import socketserver
+import ssl
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from test_http_bridge import ROOT, load_bridge

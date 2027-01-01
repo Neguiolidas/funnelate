@@ -1,7 +1,15 @@
 """handoff.sh on the machine's side and client/funnelate.js on the agent's side, joined to a real ssh and sshd
 by the real bridge. handoff.sh runs as a copy whose system paths point into a temporary directory, with
 tailscale replaced by a stub. Needs root, like handoff.sh."""
-import json, os, pathlib, re, shutil, signal, subprocess, time, unittest
+import json
+import os
+import pathlib
+import re
+import shutil
+import signal
+import subprocess
+import time
+import unittest
 
 import test_https_client as https
 from test_https_client import ROOT, ClientCase, ConnectProxy

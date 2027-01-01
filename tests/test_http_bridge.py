@@ -2,7 +2,14 @@
 
 Run from the repository root:  python3 -m unittest discover -s tests -v
 """
-import http.client, importlib.util, pathlib, secrets, socket, threading, time, unittest
+import http.client
+import importlib.util
+import pathlib
+import secrets
+import socket
+import threading
+import time
+import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 

@@ -6,7 +6,7 @@ set -Eeuo pipefail
 umask 077
 # root runs nothing that the caller's environment chose, even under "sudo -E"
 PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH
-unset CDPATH TMPDIR OPENSSL_CONF OPENSSL_MODULES OPENSSL_ENGINES ${!PYTHON@}
+unset CDPATH TMPDIR OPENSSL_CONF OPENSSL_MODULES OPENSSL_ENGINES "${!PYTHON@}"
 fail() { echo "STOP: $*" >&2; exit 1; }
 D="$(cd "$(dirname "$0")" && pwd)"
 [ "$(id -u)" = 0 ] || fail "run with sudo"

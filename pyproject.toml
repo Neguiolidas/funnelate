@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "funnelate"
+version = "0.3.0"
+description = "SSH for AI agents that can only reach your machine over HTTPS"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+keywords = ["ssh", "tailscale", "funnel", "sandbox", "remote", "agent"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: System Administrators",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Topic :: System :: Networking",
+  "Topic :: System :: Systems Administration",
+]
+
+[project.urls]
+Homepage = "https://github.com/Neguiolidas/funnelate"
+Source = "https://github.com/Neguiolidas/funnelate"
+Changelog = "https://github.com/Neguiolidas/funnelate/blob/main/CHANGELOG.md"
+Documentation = "https://github.com/Neguiolidas/funnelate/blob/main/docs/OPERATIONS.md"
+
+[project.scripts]
+funnelate-tsfunnel = "funnelate.cli:tsfunnel"
+funnelate-bridge = "funnelate.cli:bridge"
+
+[tool.setuptools]
+packages = ["funnelate"]
+# The two scripts the machine runs, installed unchanged: the release pins their sha256.
+script-files = ["tsfunnel.py", "http-bridge.py"]
+
+[tool.ruff]
+line-length = 200
+# The two files the machine runs are pinned by sha256 in setup.sh/check.sh (H_SHA, B_SHA),
+# so their formatting is part of the release and is not rewritten here.
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+ignore = [
+  "E701",  # one short statement per branch, on one line: the house style of these scripts
+  "E702",  # same, with a semicolon
+  "E731",  # a lambda given a name, in the same style
+]
+[tool.ruff.lint.per-file-ignores]
+"tsfunnel.py" = ["E401", "E741"]   # sha256-pinned: not edited, so the import line stays
+"http-bridge.py" = ["E401"]        # same

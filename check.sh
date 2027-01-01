@@ -5,7 +5,7 @@ umask 022
 # ===== COMMON BLOCK (identical in setup.sh, uninstall.sh and check.sh) =====
 # root runs nothing that the caller's environment chose, even under "sudo -E"
 PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH
-unset CDPATH TMPDIR OPENSSL_CONF OPENSSL_MODULES OPENSSL_ENGINES ${!PYTHON@}
+unset CDPATH TMPDIR OPENSSL_CONF OPENSSL_MODULES OPENSSL_ENGINES "${!PYTHON@}"
 fail() { echo "STOP: $*" >&2; exit 1; }
 D="$(cd "$(dirname "$0")" && pwd)"
 H="$D/tsfunnel.py"
@@ -187,9 +187,9 @@ check_chain() {  # positive, exact proof of the chain; any difference stops
   [ "${MS:-0}" -gt 0 ] && [ "${MW:-0}" -gt 0 ] || fail "service without a process"
   # OpenSSH rewrites the listener title (setproctitle): "sshd: <original argv> [listener] N of 4-10 startups",
   # padded with NULs. 4-10 comes from MaxStartups 4:50:10 above. Anchored form only.
-  a=$(tr '\0' ' ' < /proc/$MS/cmdline)
+  a=$(tr '\0' ' ' < /proc/"$MS"/cmdline)
   [[ $a =~ ^sshd:\ /usr/sbin/sshd\ -D\ -f\ $CFG\ \[listener\]\ [0-9]+\ of\ 4-10\ startups\ *$ ]] || fail "the agent sshd process is not the listener of /usr/sbin/sshd -D -f $CFG (title: $a)"
-  a=$(tr '\0' ' ' < /proc/$MW/cmdline)
+  a=$(tr '\0' ' ' < /proc/"$MW"/cmdline)
   if [ "$TRANSPORT" = https ]; then
     [ "$a" = "/usr/bin/python3 -IS $BF 127.0.0.1:$PB 127.0.0.1:$PS " ] || fail "the bridge process is not exactly $BF 127.0.0.1:$PB 127.0.0.1:$PS"
   else
