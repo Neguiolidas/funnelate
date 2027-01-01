@@ -1,0 +1,14 @@
+# Example client config for the agent side. Replace everything in <>.
+Host agent-box
+  HostName <node>.<tailnet>.ts.net
+  User <agent user>
+  IdentityFile <private key file>
+  IdentitiesOnly yes
+  ProxyCommand node <repo>/client/ws-proxy.js %h <funnel port> <file holding the secret path>
+  KnownHostsCommand <repo>/client/pin-hostkey.sh SHA256:<host key fingerprint> %H %t %K %f
+  StrictHostKeyChecking yes
+  UserKnownHostsFile /dev/null
+  GlobalKnownHostsFile /dev/null
+  UpdateHostKeys no
+  BatchMode yes
+  ServerAliveInterval 20
