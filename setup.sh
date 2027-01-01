@@ -243,6 +243,7 @@ ssh-keygen -q -t ed25519 -N '' -C "funnelate-$U-sshd" -f "$TMP/k"
 CREATED+=("$HK"); ln "$TMP/k" "$HK"; CREATED+=("$HK.pub"); ln "$TMP/k.pub" "$HK.pub"
 rm -f "$TMP/k" "$TMP/k.pub"; rmdir "$TMP"; TMP=
 CREATED+=("$CFG"); text_cfg > "$CFG"
+mkdir -p -m 0755 /run/sshd   # sshd refuses even -t without it, and it may not exist if the main sshd has not run since boot
 sshd -t -f "$CFG"
 CREATED+=("$US"); text_us > "$US"
 CREATED+=("$UW"); text_uw > "$UW"
