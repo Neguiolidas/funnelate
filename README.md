@@ -2,11 +2,11 @@
 
 Secure SSH access for AI agents that can only reach your machine over HTTPS.
 
-Many agents run in sandboxes that allow outbound HTTPS and nothing else: no raw TCP, no VPN client, no inbound path. FUNNELATE gives such an agent a real SSH shell on a Linux machine through [Tailscale Funnel](https://tailscale.com/kb/1223/funnel). The agent opens a WebSocket to a secret HTTPS path. A bridge carries the connection to a **dedicated sshd that listens only on 127.0.0.1**. On the other end is a regular account with no sudo, key-only login and no port forwarding. Your main sshd is never touched, and there are no router ports to open.
+Many agents run in sandboxes that allow outbound HTTPS and nothing else: no raw TCP, no VPN client, no inbound path. FUNNELATE gives such an agent a real SSH shell on a Linux machine through [Tailscale Funnel](https://tailscale.com/kb/1223/funnel). The agent opens a WebSocket to a secret HTTPS path or, where the sandbox blocks WebSocket, sends plain HTTPS requests to it. A bridge carries the connection to a **dedicated sshd that listens only on 127.0.0.1**. On the other end is a regular account with no sudo, key-only login and no port forwarding. Your main sshd is never touched, and there are no router ports to open.
 
 ```
 agent --wss--> https://<node>.<tailnet>.ts.net:8443/<secret path>
-      --> tailscaled (Funnel) --> 127.0.0.1:8022 (websockify)
+      --> tailscaled (Funnel) --> 127.0.0.1:8022 (websockify or http-bridge.py)
       --> 127.0.0.1:2222 (dedicated sshd) --> agent account
 ```
 
@@ -19,7 +19,7 @@ agent --wss--> https://<node>.<tailnet>.ts.net:8443/<secret path>
 
 ## Quick start
 
-Requirements: Debian/Ubuntu with systemd, `openssh-server`, `websockify`, Python 3, and Tailscale with HTTPS and Funnel enabled for the node.
+Requirements: Debian/Ubuntu with systemd, `openssh-server`, Python 3, `websockify` (WebSocket transport only), and Tailscale with HTTPS and Funnel enabled for the node.
 
 ```bash
 sudo git clone https://github.com/Neguiolidas/funnelate /opt/funnelate
@@ -27,9 +27,21 @@ cd /opt/funnelate
 sudo bash install.sh
 ```
 
-The installer asks for the agent user, the agent's public key, the ports and the resource ceiling, then runs `setup.sh`. At the end it prints the host key fingerprint and where the secret path is stored (`/root/funnelate/<user>.path`). Give the agent both through its secret store, never in a chat message.
+The installer asks for the agent user, the agent's public key, the transport, the ports and the resource ceiling, then runs `setup.sh`. At the end it prints the host key fingerprint and where the secret path is stored (`/root/funnelate/<user>.path`). Give the agent both through its secret store, never in a chat message.
 
-On the agent side, use `client/ws-proxy.js` as the `ProxyCommand` and pin the host key with `client/pin-hostkey.sh`. See `client/ssh_config.example`.
+### Which transport?
+
+| | WebSocket (default) | HTTPS |
+|---|---|---|
+| The sandbox must allow | WebSocket, on the chosen port | POST requests; usually only port 443 is open |
+| Bridge / client | websockify / `client/ws-proxy.js` | `http-bridge.py` / `client/https-proxy.js` |
+| Typing latency | one round trip | the same |
+| Large transfers | faster | about 1.5 times slower (measured at 100 ms round trip) |
+| Short network drops | end the session | the session continues, up to about 100 s |
+
+If port 443 already publishes something else on Funnel, the installer can add the agent's path next to it without touching the rest.
+
+On the agent side, use the client of that transport as the `ProxyCommand` and pin the host key with `client/pin-hostkey.sh`. See `client/ssh_config.example`.
 
 ## Day to day
 

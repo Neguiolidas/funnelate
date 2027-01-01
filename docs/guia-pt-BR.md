@@ -14,6 +14,8 @@ agente --wss--> https://<máquina>.<tailnet>.ts.net:<porta funnel>/<caminho secr
 
 Há três barreiras: o caminho secreto (fraco, serve para reduzir ruído), a chave SSH (a barreira real) e o fato de a conta ser sem privilégios.
 
+Alguns ambientes de agente só deixam sair requisição HTTPS comum e bloqueiam WebSocket. Para eles existe o transporte HTTPS: a cadeia é a mesma, mas a ponte é o `http-bridge.py` e o cliente é o `client/https-proxy.js`.
+
 ## Peças
 
 1. **Conta própria do agente.** Um usuário comum, sem sudo e sem grupos extras (`docker`, `adm`, `sudo` etc.). Recomendado: um teto de recursos (por exemplo, `MemoryMax`/`TasksMax` num slice do systemd) para que um comando pesado não derrube a máquina.
@@ -38,7 +40,14 @@ Há três barreiras: o caminho secreto (fraco, serve para reduzir ruído), a cha
    ```
    A chave autorizada fica num arquivo de root, fora da home do agente, com a linha `restrict,pty <chave pública>`.
 3. **Ponte WebSocket:** `websockify 127.0.0.1:<porta ponte> 127.0.0.1:<porta sshd agente>`, numa unidade systemd com `DynamicUser=yes` e `NoNewPrivileges=yes`.
+   **Ou a ponte HTTPS** (`TRANSPORT=https`): `python3 -IS http-bridge.py 127.0.0.1:<porta ponte> 127.0.0.1:<porta sshd agente>`, também com `DynamicUser=yes`, sem capacidades e falando só com o loopback. Como funciona:
+   - Cada requisição termina sozinha. Nada fica em streaming, então um proxy que segura a resposta inteira não atrapalha.
+   - Os bytes são numerados nos dois sentidos. Uma requisição pode se perder, ser cortada ou chegar duas vezes sem perder nem repetir nada.
+   - Uma queda de rede de até uns 100 segundos não derruba a sessão. Se a ponte reiniciar, a sessão acaba.
+   - Os limites são 16 sessões, 64 conexões, 1 MiB por requisição e 256 MB de memória.
+   - Digitar tem a mesma latência do WebSocket. Transferência grande fica cerca de 1,5 vez mais lenta (medido com 100 ms de ida e volta).
 4. **Funnel:** publique só um caminho aleatório na porta da Funnel apontando para `http://127.0.0.1:<porta ponte>`, sem usar `reset` e sem mexer no que já está publicado. A tailnet precisa ter HTTPS ligado e o atributo `funnel` liberado para a máquina naquela porta.
+   - **Porta já usada por outro programa:** com `FUNNEL_SHARED=yes`, o caminho do agente entra ao lado dos que já existem, e o desinstalador tira só ele. Isso só vale se a porta já estiver aberta na Funnel. A Funnel abre a porta inteira, então ligá-la numa porta privada da tailnet publicaria os outros caminhos dela.
 
 ## Regras que evitaram problemas
 
@@ -49,9 +58,17 @@ Há três barreiras: o caminho secreto (fraco, serve para reduzir ruído), a cha
 - **Nunca mexa no sshd principal.** Nada de `Match` ou regra nova nele, porque é fácil trancar o próprio dono para fora.
 - **Confira publicações antigas.** Antes de subir, verifique que nada no serve/Funnel já aponta para as portas do agente, em qualquer forma de loopback.
 
+## O que a ponte HTTPS muda na segurança
+
+- As barreiras são as mesmas: quem tem o caminho chega só ao sshd do agente, que continua pedindo a chave. O SSH vai cifrado por dentro, e o cliente confere a host key.
+- O websockify é um programa empacotado e muito usado. O `http-bridge.py` é código novo, com cerca de 350 linhas que leem requisições vindas da internet. Por isso a unidade dele é mais fechada.
+- Quem souber o caminho consegue ocupar as 16 sessões e deixar o agente de fora. As paradas são liberadas em 120 segundos.
+- Se o cliente morrer sem se despedir, a sessão dele ainda fica aberta por até 120 segundos.
+
 ## Segredos
 
 - O caminho da Funnel é gerado na própria máquina e vai direto para o cofre do agente. Nunca passa por mensagem nem por linha de comando.
+- Se o agente não tem cofre, ele pode receber o caminho cifrado para uma chave dele. O passo a passo com `openssl` está em [OPERATIONS.md](OPERATIONS.md#hand-the-secrets-to-the-agent).
 - A chave privada do agente fica no cofre. O dono vê só a chave pública.
 - O agente confere o fingerprint da host key em toda conexão (por exemplo, com `KnownHostsCommand`, que só aceita o fingerprint conhecido).
 
@@ -68,7 +85,7 @@ Assim, virar o dono exige duas coisas: a chave e a senha. O su precisa rodar den
 
 ## Testes antes de dar por pronto
 
-- De fora: o WebSocket responde 101, a host key confere e a chave autentica.
+- De fora: a ponte responde (no WebSocket, com 101), a host key confere e a chave autentica.
 - Na conta do agente: `id` mostra só os grupos esperados, e `sudo -n -l` é recusado.
 - Encaminhamentos `-L`, `-R`, `-D` e `-W` são recusados.
 - Desfazer: depois de rodar, nada escuta nas portas do agente e nada fica publicado.

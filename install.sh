@@ -9,7 +9,7 @@ D="$(cd "$(dirname "$0")" && pwd)"
 [ "$(id -u)" = 0 ] || fail "run with sudo"
 # same trust rule setup.sh applies, checked before anything is created
 trusted() { [ ! -L "$1" ] && [ "$(stat -c %u "$1")" = 0 ] && [ $(( 0$(stat -c %a "$1") & 022 )) = 0 ]; }
-for f in "$D" "$D/install.sh" "$D/setup.sh" "$D/uninstall.sh" "$D/check.sh" "$D/tsfunnel.py"; do
+for f in "$D" "$D/install.sh" "$D/setup.sh" "$D/uninstall.sh" "$D/check.sh" "$D/tsfunnel.py" "$D/http-bridge.py"; do
   trusted "$f" || fail "$f must exist, be owned by root and not writable by group/others (clone the repo as root, e.g. into /opt/funnelate)"
 done
 ask() {  # $1 prompt, $2 default, $3 regex; result in REPLY
@@ -24,7 +24,7 @@ ask() {  # $1 prompt, $2 default, $3 regex; result in REPLY
 echo "funnelate: SSH for an AI agent through Tailscale Funnel, with a dedicated loopback-only sshd."
 echo "Nothing changes until the final confirmation."
 echo
-for c in sshd websockify tailscale python3 ss; do command -v "$c" >/dev/null || fail "missing $c (Debian/Ubuntu: apt install openssh-server websockify; Tailscale from tailscale.com)"; done
+for c in sshd tailscale python3 ss; do command -v "$c" >/dev/null || fail "missing $c (Debian/Ubuntu: apt install openssh-server; Tailscale from tailscale.com)"; done
 ask "Agent user name (a regular account, no sudo)" "agent" '^[a-z_][a-z0-9_-]{0,31}$'; U=$REPLY
 [ -e "/etc/funnelate/$U.conf" ] && fail "/etc/funnelate/$U.conf already exists; run uninstall.sh $U first or edit it and run setup.sh $U"
 if ! id -u "$U" >/dev/null 2>&1; then
@@ -35,13 +35,25 @@ fi
 echo "Paste the agent's PUBLIC key (one line, e.g. ssh-ed25519 AAAA... name):"
 read -r KEY || fail "no input"
 [[ $KEY =~ ^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa)\ [A-Za-z0-9+/]+={0,3}(\ [A-Za-z0-9@._:+-]{1,64})?$ ]] && printf '%s\n' "$KEY" | ssh-keygen -lf /dev/stdin >/dev/null 2>&1 || fail "not a valid public key line"
+echo "How will the agent connect?"
+echo "  websocket  the default; needs a sandbox that lets WebSocket out"
+echo "  https      plain HTTPS requests only; slower, for sandboxes whose proxy blocks WebSocket (most allow only port 443)"
+ask "Transport: websocket/https" "websocket" '^(websocket|https)$'; TR=$REPLY
+[ "$TR" = https ] || command -v websockify >/dev/null || fail "missing websockify (Debian/Ubuntu: apt install websockify)"
 port() {  # 1024-65535, same range setup.sh accepts
   while :; do ask "$1" "$2" '^[1-9][0-9]{3,4}$'; (( REPLY > 1023 && REPLY < 65536 )) && return; echo "  use 1024-65535" >&2; done
 }
 port "Loopback port for the agent sshd" "2222"; PS=$REPLY
-port "Loopback port for the WebSocket bridge" "8022"; PB=$REPLY
+port "Loopback port for the bridge" "8022"; PB=$REPLY
 [ "$PS" != "$PB" ] || fail "the two ports must differ"
-ask "Funnel port (443, 8443 or 10000)" "8443" '^(443|8443|10000)$'; PF=$REPLY
+ask "Funnel port (443, 8443 or 10000)" "$([ "$TR" = https ] && echo 443 || echo 8443)" '^(443|8443|10000)$'; PF=$REPLY
+SH=no; RC=0; python3 "$D/tsfunnel.py" port-free "$PF" || RC=$?
+if [ "$RC" = 1 ]; then
+  python3 "$D/tsfunnel.py" port-shareable "$PF" || fail "port $PF is taken and cannot be shared; choose another one"
+  echo "Port $PF already publishes other paths on Funnel (sudo tailscale serve status shows them)."
+  ask "Add the agent's path next to them, leaving them as they are? yes/no" "no" '^(yes|no)$'; [ "$REPLY" = yes ] || fail "choose another Funnel port"
+  SH=yes
+elif [ "$RC" != 0 ]; then fail "could not query serve/Funnel"; fi
 ask "Set a resource ceiling for the agent user? yes/no" "yes" '^(yes|no)$'; LIM=$REPLY
 MEM=; TASKS=; CPU=
 if [ "$LIM" = yes ]; then
@@ -53,7 +65,7 @@ echo
 echo "Summary:"
 echo "  agent user      $U${CREATE_USER:+ (will be created)}"
 echo "  public key      $(printf '%s\n' "$KEY" | ssh-keygen -lf /dev/stdin)"
-echo "  agent sshd      127.0.0.1:$PS    bridge 127.0.0.1:$PB    Funnel port $PF"
+echo "  agent sshd      127.0.0.1:$PS    bridge 127.0.0.1:$PB ($TR)    Funnel port $PF$([ "$SH" = yes ] && echo ", shared")"
 echo "  limits          $LIM${MEM:+ (MemoryMax=$MEM TasksMax=$TASKS CPUQuota=$CPU)}"
 echo "  main sshd       not touched"
 ask "Proceed? yes/no" "no" '^(yes|no)$'; [ "$REPLY" = yes ] || fail "nothing was changed"
@@ -67,6 +79,8 @@ C=/etc/funnelate/$U.conf
   echo "SSHD_PORT=$PS"
   echo "BRIDGE_PORT=$PB"
   echo "FUNNEL_PORT=$PF"
+  echo "FUNNEL_SHARED=$SH"
+  echo "TRANSPORT=$TR"
   echo "LIMITS=$LIM"
   if [ "$LIM" = yes ]; then echo "MEM_MAX=$MEM"; echo "TASKS_MAX=$TASKS"; echo "CPU_QUOTA=$CPU"; fi
 } > "$C"

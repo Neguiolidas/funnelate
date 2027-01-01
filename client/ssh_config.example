@@ -5,6 +5,8 @@ Host agent-box
   IdentityFile <private key file>
   IdentitiesOnly yes
   ProxyCommand node <repo>/client/ws-proxy.js %h <funnel port> <file holding the secret path>
+  # with TRANSPORT=https, use this one instead:
+  # ProxyCommand node <repo>/client/https-proxy.js %h <funnel port> <file holding the secret path>
   KnownHostsCommand <repo>/client/pin-hostkey.sh SHA256:<host key fingerprint> %H %t %K %f
   StrictHostKeyChecking yes
   UserKnownHostsFile /dev/null

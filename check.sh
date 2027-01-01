@@ -6,21 +6,24 @@ umask 022
 fail() { echo "STOP: $*" >&2; exit 1; }
 D="$(cd "$(dirname "$0")" && pwd)"
 H="$D/tsfunnel.py"
-H_SHA=f3a13df9c39a238605a25780aac7b4d1da75d71cd632dbd7c962cdaaf5a54fd3
+B="$D/http-bridge.py"
+H_SHA=82cf0a2f0a1b7777eec74c94a1d8f88323a6c311271f5734cbdd873bdbb7106d
+B_SHA=2ac12c7b74c8179a70607189b40a7de6541e9bf286d4e8252ff9818f4048e895
 # --- trust: the directory, this script and tsfunnel.py belong to root and nobody else can write them ---
 trusted() { [ ! -L "$1" ] && [ "$(stat -c %u "$1")" = 0 ] && [ $(( 0$(stat -c %a "$1") & 022 )) = 0 ]; }
 [ "$(id -u)" = 0 ] || fail "run with sudo"
 trusted "$D" || fail "directory $D must be owned by root and not writable by group/others"
 trusted "$D/$(basename "$0")" || fail "$(basename "$0") must be owned by root and not writable by group/others"
 [ -f "$H" ] && trusted "$H" || fail "tsfunnel.py must sit next to this script, owned by root, not writable by group/others"
-[ "$(sha256sum "$H" | cut -d' ' -f1)" = "$H_SHA" ] || fail "tsfunnel.py sha256 does not match this release"
+sha_is() { [ "$(sha256sum "$1" | cut -d' ' -f1)" = "$2" ]; }
+sha_is "$H" "$H_SHA" || fail "tsfunnel.py sha256 does not match this release"
 # --- configuration: /etc/funnelate/<user>.conf, root 0600, parsed (never sourced) ---
 load_conf() {  # $1 = agent user name
   [[ $1 =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || fail "invalid user name '$1'"
   CONF=/etc/funnelate/$1.conf
   [ -f "$CONF" ] && [ ! -L "$CONF" ] && [ "$(stat -c '%u %a' "$CONF")" = "0 600" ] || fail "$CONF must exist, root 0600 (run install.sh)"
   local k v seen=" "
-  AGENT_USER=; AGENT_KEY=; SSHD_PORT=; BRIDGE_PORT=; FUNNEL_PORT=; LIMITS=; MEM_MAX=; TASKS_MAX=; CPU_QUOTA=
+  AGENT_USER=; AGENT_KEY=; SSHD_PORT=; BRIDGE_PORT=; FUNNEL_PORT=; LIMITS=; MEM_MAX=; TASKS_MAX=; CPU_QUOTA=; TRANSPORT=; FUNNEL_SHARED=
   while IFS= read -r l; do
     [[ -z $l || $l == \#* ]] && continue
     [[ $l =~ ^([A-Z_]+)=(.*)$ ]] || fail "bad line in $CONF"
@@ -32,7 +35,8 @@ load_conf() {  # $1 = agent user name
       AGENT_KEY) [[ $v =~ ^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa)\ [A-Za-z0-9+/]+={0,3}(\ [A-Za-z0-9@._:+-]{1,64})?$ ]] && AGENT_KEY=$v ;;
       SSHD_PORT|BRIDGE_PORT) [[ $v =~ ^[1-9][0-9]{3,4}$ ]] && (( v > 1023 && v < 65536 )) && printf -v "$k" '%s' "$v" ;;
       FUNNEL_PORT) [[ $v =~ ^(443|8443|10000)$ ]] && FUNNEL_PORT=$v ;;
-      LIMITS) [[ $v =~ ^(yes|no)$ ]] && LIMITS=$v ;;
+      LIMITS|FUNNEL_SHARED) [[ $v =~ ^(yes|no)$ ]] && printf -v "$k" '%s' "$v" ;;
+      TRANSPORT) [[ $v =~ ^(websocket|https)$ ]] && TRANSPORT=$v ;;
       MEM_MAX) [[ $v =~ ^[1-9][0-9]{0,5}[MG]$ ]] && MEM_MAX=$v ;;
       TASKS_MAX) [[ $v =~ ^[1-9][0-9]{1,5}$ ]] && TASKS_MAX=$v ;;
       CPU_QUOTA) [[ $v =~ ^[1-9][0-9]{0,4}%$ ]] && CPU_QUOTA=$v ;;
@@ -44,12 +48,14 @@ load_conf() {  # $1 = agent user name
   for k in AGENT_KEY SSHD_PORT BRIDGE_PORT FUNNEL_PORT LIMITS; do [ -n "${!k}" ] || fail "$k missing in $CONF"; done
   [ "$SSHD_PORT" != "$BRIDGE_PORT" ] || fail "SSHD_PORT and BRIDGE_PORT must differ"
   if [ "$LIMITS" = yes ]; then for k in MEM_MAX TASKS_MAX CPU_QUOTA; do [ -n "${!k}" ] || fail "$k missing in $CONF"; done; fi
+  TRANSPORT=${TRANSPORT:-websocket}; FUNNEL_SHARED=${FUNNEL_SHARED:-no}   # configs from before 0.2.0 have neither
   U=$AGENT_USER; PS=$SSHD_PORT; PB=$BRIDGE_PORT; PF=$FUNNEL_PORT
   CFG=/etc/ssh/sshd_config_funnelate_$U
   HK=/etc/ssh/funnelate-${U}_host_ed25519_key
   KD=/etc/ssh/funnelate-$U-keys
   US=/etc/systemd/system/funnelate-$U-sshd.service
   UW=/etc/systemd/system/funnelate-$U-bridge.service
+  BF=/etc/ssh/funnelate-$U-http-bridge.py   # TRANSPORT=https only: the copy of http-bridge.py the unit runs
   F=/root/funnelate/$U.path            # secret Funnel path (root 0600); never on a command line or in a message
   MANM=/etc/funnelate/$U.manifest      # what setup created; uninstall removes only what is listed here
   SLICE_DIR=; SLICE=   # setup needs the uid; uninstall takes the path from the manifest instead (the user may be gone)
@@ -113,7 +119,31 @@ Restart=on-failure
 WantedBy=multi-user.target
 EOF
 }
-text_uw() { cat <<EOF
+text_uw() { if [ "$TRANSPORT" = https ]; then text_uw_https; else text_uw_websocket; fi; }
+text_uw_https() { cat <<EOF
+[Unit]
+Description=HTTPS bridge for agent $U (127.0.0.1:$PB -> 127.0.0.1:$PS)
+After=network-online.target funnelate-$U-sshd.service
+Requires=funnelate-$U-sshd.service
+[Service]
+ExecStart=/usr/bin/python3 -IS $BF 127.0.0.1:$PB 127.0.0.1:$PS
+Restart=always
+RestartSec=3
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET
+IPAddressDeny=any
+IPAddressAllow=127.0.0.0/8
+MemoryMax=256M
+TasksMax=128
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+text_uw_websocket() { cat <<EOF
 [Unit]
 Description=WebSocket bridge for agent $U (127.0.0.1:$PB -> 127.0.0.1:$PS)
 After=network-online.target funnelate-$U-sshd.service
@@ -142,6 +172,9 @@ check_chain() {  # positive, exact proof of the chain; any difference stops
   cmp -s "$CFG" <(text_cfg) || fail "$CFG is not what setup wrote"
   cmp -s "$US" <(text_us) || fail "$US is not what setup wrote"
   cmp -s "$UW" <(text_uw) || fail "$UW is not what setup wrote"
+  if [ "$TRANSPORT" = https ]; then
+    trusted "$BF" && sha_is "$BF" "$B_SHA" || fail "$BF is not the bridge of this release, or root is not the only one who can write it"
+  fi
   for u in "funnelate-$U-sshd:$US" "funnelate-$U-bridge:$UW"; do
     [ "$(systemctl show -p FragmentPath --value "${u%%:*}")" = "${u#*:}" ] || fail "${u%%:*} is not loaded from ${u#*:}"
     [ -z "$(systemctl show -p DropInPaths --value "${u%%:*}")" ] || fail "${u%%:*} has a drop-in; the effective unit is not what setup wrote"
@@ -154,7 +187,11 @@ check_chain() {  # positive, exact proof of the chain; any difference stops
   a=$(tr '\0' ' ' < /proc/$MS/cmdline)
   [[ $a =~ ^sshd:\ /usr/sbin/sshd\ -D\ -f\ $CFG\ \[listener\]\ [0-9]+\ of\ 4-10\ startups\ *$ ]] || fail "the agent sshd process is not the listener of /usr/sbin/sshd -D -f $CFG (title: $a)"
   a=$(tr '\0' ' ' < /proc/$MW/cmdline)
-  [[ $a =~ ^(/usr/bin/python3(\.[0-9]+)?\ )?/usr/bin/websockify\ 127\.0\.0\.1:$PB\ 127\.0\.0\.1:$PS\ $ ]] || fail "the bridge process is not exactly websockify 127.0.0.1:$PB 127.0.0.1:$PS"
+  if [ "$TRANSPORT" = https ]; then
+    [ "$a" = "/usr/bin/python3 -IS $BF 127.0.0.1:$PB 127.0.0.1:$PS " ] || fail "the bridge process is not exactly $BF 127.0.0.1:$PB 127.0.0.1:$PS"
+  else
+    [[ $a =~ ^(/usr/bin/python3(\.[0-9]+)?\ )?/usr/bin/websockify\ 127\.0\.0\.1:$PB\ 127\.0\.0\.1:$PS\ $ ]] || fail "the bridge process is not exactly websockify 127.0.0.1:$PB 127.0.0.1:$PS"
+  fi
   L=$(ss -ltnpH) || fail "ss failed"
   LS=$(awk -v a=":$PS\$" '$4 ~ a' <<<"$L"); LW=$(awk -v a=":$PB\$" '$4 ~ a' <<<"$L")
   [ "$(wc -l <<<"$LS")" = 1 ] && [ "$(awk '{print $4}' <<<"$LS")" = "127.0.0.1:$PS" ] && grep -q "pid=$MS," <<<"$LS" || fail "port $PS is not held only by the agent sshd on 127.0.0.1"
@@ -188,7 +225,7 @@ check_chain
 [ -f "$F" ] || fail "no path file at $F (not installed, or uninstalled)"
 python3 "$H" check "$PF" "$F" "http://127.0.0.1:$PB" || fail "the Funnel path is not published as expected"
 no_publication "$PB" "$F"; no_publication "$PS"
-echo "OK: agent $U -> Funnel $PF -> 127.0.0.1:$PB (pid $MW) -> 127.0.0.1:$PS (pid $MS)"
+echo "OK: agent $U -> Funnel $PF ($TRANSPORT) -> 127.0.0.1:$PB (pid $MW) -> 127.0.0.1:$PS (pid $MS)"
 ssh-keygen -lf "$HK.pub"
 if [ "$LIMITS" = yes ]; then
   echo "resource ceiling: $(systemctl show -p MemoryMax -p TasksMax -p CPUQuotaPerSecUSec --value "user-$(id -u "$U").slice" | tr '\n' ' ')"
