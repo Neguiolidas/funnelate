@@ -225,7 +225,7 @@ load_conf "$1"
 # installed files must never block an uninstall.
 
 # manifest: root 0600, only "created|<one of this install's fixed names>", complete; without it nothing is deleted
-[ -f "$MANM" ] && [ ! -L "$MANM" ] && [ "$(stat -c '%u %a' "$MANM")" = "0 600" ] || fail "no valid manifest at $MANM; nothing was changed"
+[ -f "$MANM" ] && [ ! -L "$MANM" ] && [ "$(stat -c '%u %a' "$MANM")" = "0 600" ] || fail "no valid manifest at $MANM; nothing was changed. If setup stopped at its checks, it installed nothing: run install.sh again, it offers to replace the config"
 ALLOWED="$CFG $HK $HK.pub $KD/$U $KD $US $UW $BF"
 SLICE=; SLICE_DIR=   # the slice drop-in path comes from the manifest, checked against a fixed pattern (works even if the user is gone)
 while IFS= read -r l; do

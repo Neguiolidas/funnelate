@@ -1,5 +1,21 @@
 # Operating FUNNELATE
 
+## Before installing: can the agent get out?
+
+A sandbox often allows only the hosts its owner has listed. Add the exact host name of the machine, `<node>.<tailnet>.ts.net`, to that list, then run this on the agent's side:
+
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' https://<node>.<tailnet>.ts.net/
+```
+
+| Result | Meaning |
+|---|---|
+| `404`, or any other answer from the machine | the agent reaches it |
+| `CONNECT tunnel failed, response 403` | the sandbox's network policy does not allow this host |
+| a connection, DNS or TLS error | inconclusive if Funnel publishes nothing on that port yet; otherwise the sandbox is blocking it |
+
+Some sandboxes cut every port but 443 without saying so. If `https://<node>.<tailnet>.ts.net:8443/` fails and 443 answers, use the HTTPS transport on 443.
+
 ## Install
 
 ```bash
@@ -10,6 +26,8 @@ cd /opt/funnelate && sudo bash install.sh
 Prerequisites on the tailnet: HTTPS certificates enabled, the `funnel` node attribute for this machine, and the chosen port among the allowed Funnel ports. Setup checks this and stops if something is missing.
 
 The config ends up in `/etc/funnelate/<user>.conf` (root 0600). To change the ports, the transport or the limits, run `uninstall.sh`, edit the file and run `sudo bash setup.sh <user>`.
+
+If setup stops at its checks, it has installed nothing, and only the account and the config stay behind. Fix what it pointed out, then either edit the config and run `setup.sh <user>`, or run `install.sh` again with the same user: it offers to replace the config. `uninstall.sh` has nothing to do in that case and says so.
 
 Two optional keys, which configs from 0.1.0 do not have:
 
@@ -58,8 +76,23 @@ On the machine, `journalctl -u funnelate-<user>-bridge` shows each session openi
 ## Rotate
 
 - **Agent key:** replace the line in `/etc/ssh/funnelate-<user>-keys/<user>` (`restrict,pty <new public key>`) and the `AGENT_KEY` in the config. Keep both in sync, because `check.sh` does not compare the key.
+- **Agent key and path, when the sandbox was replaced:** see below.
 - **Funnel path:** `uninstall.sh`, then `setup.sh`. This generates a new path and a new host key.
 - **Revoke everything:** `sudo bash uninstall.sh <user>`.
+
+### Sandboxes that do not last
+
+Many agents run on machines that are replaced from time to time, and what was on disk goes with them: the SSH key, the `seal.key` and the path. Nothing has to be reinstalled. The agent creates both keys again and sends the two public halves. The owner then runs, on the machine:
+
+```bash
+K='<new public key>'      # the whole line: ssh-ed25519 AAAA... name
+echo "restrict,pty $K" | sudo tee /etc/ssh/funnelate-<user>-keys/<user> >/dev/null
+sudo sed -i "s|^AGENT_KEY=.*|AGENT_KEY=$K|" /etc/funnelate/<user>.conf
+```
+
+The old key stops working for new logins at once, with no restart. Then send the path again, encrypted to the new `seal.pub` as in [Hand the secrets to the agent](#hand-the-secrets-to-the-agent). The host key fingerprint is the same as before.
+
+If the old machine may have been read by someone else, rotate the path too.
 
 ## Optional: working as the owner's account
 

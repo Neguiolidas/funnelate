@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 (unreleased)
+
+- Fixed: after setup stopped at its checks, or after an uninstall, `install.sh` sent you to `uninstall.sh`, which refused for lack of a manifest. It now sees that nothing is installed and offers to replace the config.
+- Docs: how to check that the agent's sandbox reaches the machine before installing, what to do when setup stops at its checks, and how to replace the key of an agent whose machine was replaced.
+
 ## 0.2.0 (2027-01-01)
 
 - **HTTPS transport** (`TRANSPORT=https`): SSH over ordinary HTTPS requests, for sandboxes whose proxy blocks WebSocket. New bridge `http-bridge.py` (Python standard library only) and client `client/https-proxy.js` (Node 18+, honors `HTTPS_PROXY`/`NO_PROXY`). WebSocket remains the default, and existing installs and configs keep working.

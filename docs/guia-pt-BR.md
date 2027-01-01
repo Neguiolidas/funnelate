@@ -49,6 +49,20 @@ Alguns ambientes de agente só deixam sair requisição HTTPS comum e bloqueiam 
 4. **Funnel:** publique só um caminho aleatório na porta da Funnel apontando para `http://127.0.0.1:<porta ponte>`, sem usar `reset` e sem mexer no que já está publicado. A tailnet precisa ter HTTPS ligado e o atributo `funnel` liberado para a máquina naquela porta.
    - **Porta já usada por outro programa:** com `FUNNEL_SHARED=yes`, o caminho do agente entra ao lado dos que já existem, e o desinstalador tira só ele. Isso só vale se a porta já estiver aberta na Funnel. A Funnel abre a porta inteira, então ligá-la numa porta privada da tailnet publicaria os outros caminhos dela.
 
+## Antes de instalar: o agente consegue sair?
+
+Muitos ambientes de agente só deixam sair para endereços liberados um a um. Libere o endereço exato da máquina (`<máquina>.<tailnet>.ts.net`) e teste do lado do agente:
+
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' https://<máquina>.<tailnet>.ts.net/
+```
+
+- **`404`, ou outra resposta da máquina:** o agente chega nela.
+- **`CONNECT tunnel failed, response 403`:** a regra de rede do ambiente não libera esse endereço.
+- **Erro de conexão, DNS ou TLS:** não prova nada se a Funnel ainda não publica nada nessa porta. Se já publica, é o ambiente que está bloqueando.
+
+Alguns ambientes cortam toda porta que não seja a 443, sem avisar. Se a 8443 falha e a 443 responde, use o transporte HTTPS na 443.
+
 ## Regras que evitaram problemas
 
 - **Provar antes de expor.** Suba o sshd e a ponte, e prove que cada porta tem uma única escuta em 127.0.0.1, do processo certo, com a config efetiva esperada (`sshd -T -f`). Só depois publique na Funnel.
@@ -71,6 +85,25 @@ Alguns ambientes de agente só deixam sair requisição HTTPS comum e bloqueiam 
 - Se o agente não tem cofre, ele pode receber o caminho cifrado para uma chave dele. O passo a passo com `openssl` está em [OPERATIONS.md](OPERATIONS.md#hand-the-secrets-to-the-agent).
 - A chave privada do agente fica no cofre. O dono vê só a chave pública.
 - O agente confere o fingerprint da host key em toda conexão (por exemplo, com `KnownHostsCommand`, que só aceita o fingerprint conhecido).
+
+## Se a instalação parar no meio
+
+Quando o setup para nas verificações, nada foi instalado. Só ficam a conta e o `/etc/funnelate/<agente>.conf`. Corrija o que ele apontou e rode o `install.sh` de novo com o mesmo usuário: ele oferece trocar a configuração. O `uninstall.sh` não tem o que desfazer nesse caso.
+
+## Agente em máquina temporária
+
+Muitos agentes rodam em máquinas que são trocadas de tempos em tempos, e a chave SSH, a `seal.key` e o caminho somem junto. Não precisa reinstalar:
+
+1. O agente cria as duas chaves de novo e manda as partes públicas.
+2. O dono troca a chave na máquina:
+   ```bash
+   K='<nova chave pública>'      # a linha inteira: ssh-ed25519 AAAA... nome
+   echo "restrict,pty $K" | sudo tee /etc/ssh/funnelate-<agente>-keys/<agente> >/dev/null
+   sudo sed -i "s|^AGENT_KEY=.*|AGENT_KEY=$K|" /etc/funnelate/<agente>.conf
+   ```
+3. O dono manda o caminho de novo, cifrado para a nova `seal.pub`.
+
+A chave antiga deixa de valer para novos logins na hora, sem reiniciar nada, e o fingerprint da host key continua o mesmo. Se alguém pode ter lido a máquina antiga, troque também o caminho.
 
 ## Trabalho como o usuário principal (opcional)
 

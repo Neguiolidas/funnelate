@@ -26,7 +26,17 @@ echo "Nothing changes until the final confirmation."
 echo
 for c in sshd tailscale python3 ss; do command -v "$c" >/dev/null || fail "missing $c (Debian/Ubuntu: apt install openssh-server; Tailscale from tailscale.com)"; done
 ask "Agent user name (a regular account, no sudo)" "agent" '^[a-z_][a-z0-9_-]{0,31}$'; U=$REPLY
-[ -e "/etc/funnelate/$U.conf" ] && fail "/etc/funnelate/$U.conf already exists; run uninstall.sh $U first or edit it and run setup.sh $U"
+C=/etc/funnelate/$U.conf
+if [ -e "$C" ] || [ -L "$C" ]; then   # an install in place, or only the config: setup stopped at its checks, or uninstall kept it
+  [ -f "$C" ] && [ ! -L "$C" ] || fail "$C is not a regular file; fix by hand"
+  for n in "/etc/funnelate/$U.manifest" "/etc/ssh/sshd_config_funnelate_$U" "/etc/ssh/funnelate-${U}_host_ed25519_key" "/etc/ssh/funnelate-$U-keys" \
+           "/etc/ssh/funnelate-$U-http-bridge.py" "/etc/systemd/system/funnelate-$U-sshd.service" "/etc/systemd/system/funnelate-$U-bridge.service" "/root/funnelate/$U.path"; do
+    if [ -e "$n" ] || [ -L "$n" ]; then fail "$U is already installed ($n exists); run uninstall.sh $U first"; fi
+  done
+  echo "$C exists, but nothing is installed for $U: an earlier setup stopped at its checks, or it was uninstalled."
+  ask "Answer the questions again and replace it at the end? yes/no" "yes" '^(yes|no)$'
+  [ "$REPLY" = yes ] || fail "nothing was changed. To use that config as it is: sudo bash setup.sh $U"
+fi
 if ! id -u "$U" >/dev/null 2>&1; then
   ask "User $U does not exist. Create it (no extra groups, /bin/bash)? yes/no" "yes" '^(yes|no)$'
   [ "$REPLY" = yes ] || fail "create the user and run again"
@@ -71,7 +81,6 @@ echo "  main sshd       not touched"
 ask "Proceed? yes/no" "no" '^(yes|no)$'; [ "$REPLY" = yes ] || fail "nothing was changed"
 if [ -n "${CREATE_USER:-}" ]; then useradd -m -s /bin/bash -U "$U"; passwd -l "$U" >/dev/null; echo "created user $U (password locked; login by key only)"; fi
 install -d -m 700 -o root -g root /etc/funnelate
-C=/etc/funnelate/$U.conf
 {
   echo "# funnelate config for $U (written by install.sh)"
   echo "AGENT_USER=$U"
