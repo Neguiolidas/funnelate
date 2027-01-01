@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.1 (unreleased)
+## 0.2.1 (2027-01-01)
 
 - Fixed: after setup stopped at its checks, or after an uninstall, `install.sh` sent you to `uninstall.sh`, which refused for lack of a manifest. It now sees that nothing is installed and offers to replace the config.
 - Docs: how to check that the agent's sandbox reaches the machine before installing, what to do when setup stops at its checks, and how to replace the key of an agent whose machine was replaced.
