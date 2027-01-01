@@ -19,13 +19,15 @@ class Install(unittest.TestCase):
         text = (ROOT / "install.sh").read_text()
         for p in ("/etc/funnelate", "/etc/ssh", "/etc/systemd", "/root/funnelate"):
             text = text.replace(p, f"{self.tmp}{p}")
+        self.assertEqual(text.count("\nPATH=/"), 1)
+        text = text.replace("\nPATH=/", f"\nPATH={stubs}:/")           # install.sh ignores the caller's PATH, so the stubs go in its own
         files = {"install.sh": text, "setup.sh": 'echo "SETUP $1"\n', "tsfunnel.py": "raise SystemExit(0)\n",
                  "http-bridge.py": "", "check.sh": "", "uninstall.sh": ""}
         for name, body in files.items():
             (self.repo / name).write_text(body); (self.repo / name).chmod(0o644)
         for name in ("sshd", "tailscale", "ss"):
             (stubs / name).write_text("#!/bin/sh\n"); (stubs / name).chmod(0o755)
-        self.env = dict(os.environ, PATH=f"{stubs}:{os.environ['PATH']}")
+        self.env = dict(os.environ)
         self.conf = self.tmp / f"etc/funnelate/{USER}.conf"
 
     def install(self, *answers):
@@ -73,6 +75,30 @@ class Install(unittest.TestCase):
         rc, out = self.install("yes", *ANSWERS)
         self.assertEqual(rc, 1, out)
         self.assertEqual(target.read_text(), "old\n")
+
+    def test_runs_nothing_from_the_callers_environment(self):
+        evil = self.tmp / "evil"; evil.mkdir(); ran = evil / "RAN"
+        for name in ("id", "stat", "dirname", "python3", "ssh-keygen", "sudo", "ss", "systemctl", "sha256sum", "cut", "tailscale"):
+            (evil / name).write_text(f'#!/bin/sh\necho {name} >> {ran}\n'); (evil / name).chmod(0o755)
+        (evil / "sitecustomize.py").write_text(f"open({str(ran)!r}, 'a').write('python')\n")
+        self.env.update(PATH=f"{evil}:{os.environ['PATH']}", PYTHONPATH=str(evil))
+        rc, out = self.install(*ANSWERS)
+        self.assertEqual(rc, 0, out); self.assertFalse(ran.exists(), ran.exists() and ran.read_text())
+        # the other root scripts stop at the missing config, after their first checks
+        here = self.tmp / "real"; here.mkdir()
+        for name in ("setup.sh", "uninstall.sh", "check.sh", "handoff.sh", "tsfunnel.py", "http-bridge.py"):
+            shutil.copy(ROOT / name, here); (here / name).chmod(0o644)
+        for name in ("setup.sh", "uninstall.sh", "check.sh"):
+            r = subprocess.run(["bash", here / name, "no-such-user-x"], env=self.env, text=True, capture_output=True, timeout=30)
+            self.assertIn("no-such-user-x.conf must exist", r.stderr)
+            self.assertFalse(ran.exists(), ran.exists() and ran.read_text())
+
+    def test_every_root_script_sets_its_environment_first(self):
+        for name in ("install.sh", "setup.sh", "uninstall.sh", "check.sh", "handoff.sh"):
+            code = [l for l in (ROOT / name).read_text().splitlines() if l and not l.startswith("#")]
+            self.assertRegex(code[0], "^set "); i = code.index("PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH")
+            self.assertLessEqual(set(l.split()[0] for l in code[:i]), {"set", "umask"}, name)
+            self.assertTrue(code[i + 1].startswith("unset CDPATH TMPDIR OPENSSL_CONF"), name)
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@
 
 - **Claude plugin** in `client/`: the client, a skill that takes an agent from no keys to a checked login, and `funnelate.js`, the script that does the mechanical parts (test the way out, create the keys, print the owner's command, open the encrypted line, write the ssh config, run the first-login checklist). The repository is its own plugin marketplace: `Neguiolidas/funnelate`.
 - **`handoff.sh`**: one command for the owner. It encrypts the host, port, account, host key fingerprint and path to the agent's seal key, and authorizes the agent's new SSH key if it changed. Works with installs from 0.1.0 on; nothing has to be reinstalled.
+- **The scripts that run as root choose their own environment:** a fixed `PATH`, and none of the variables that could make openssl, Python or mktemp use something of the caller's. Before, `sudo -E` passed them on.
 - Tests: they use port 10000 when 8443 is taken, and the terminal test no longer needs a newline after `tty`, which the uutils of Ubuntu 26.04 leaves out.
 
 ## 0.2.1 (2027-01-01)
