@@ -1,0 +1,10 @@
+{
+  "name": "funnelate",
+  "version": "0.3.0",
+  "description": "SSH into your Linux machine from an AI agent's sandbox that only lets HTTPS out. Needs funnelate installed on the machine.",
+  "author": { "name": "Neguiolidas", "url": "https://github.com/Neguiolidas" },
+  "homepage": "https://github.com/Neguiolidas/funnelate",
+  "repository": "https://github.com/Neguiolidas/funnelate",
+  "license": "Apache-2.0",
+  "keywords": ["ssh", "tailscale", "funnel", "sandbox", "remote"]
+}

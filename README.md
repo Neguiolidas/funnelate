@@ -27,7 +27,7 @@ cd /opt/funnelate
 sudo bash install.sh
 ```
 
-The installer asks for the agent user, the agent's public key, the transport, the ports and the resource ceiling, then runs `setup.sh`. At the end it prints the host key fingerprint and where the secret path is stored (`/root/funnelate/<user>.path`). Give the agent both through its secret store, never in a chat message.
+The installer asks for the agent user, the agent's public key, the transport, the ports and the resource ceiling, then runs `setup.sh`. At the end it prints the host key fingerprint and where the secret path is stored (`/root/funnelate/<user>.path`). Give the agent both through its secret store, or encrypted by `handoff.sh`, never readable in a chat message.
 
 ### Which transport?
 
@@ -41,13 +41,21 @@ The installer asks for the agent user, the agent's public key, the transport, th
 
 If port 443 already publishes something else on Funnel, the installer can add the agent's path next to it without touching the rest.
 
-On the agent side, use the client of that transport as the `ProxyCommand` and pin the host key with `client/pin-hostkey.sh`. See `client/ssh_config.example`.
+On the agent side, run `node client/funnelate.js`: it creates the keys, prints the one command you run on the machine, and writes the ssh config with the host key pinned. `client/` is also a Claude plugin, whose skill takes an agent through those steps. To install it, add `Neguiolidas/funnelate` as a marketplace in the Plugins page of the Claude app, or in Claude Code:
+
+```
+/plugin marketplace add Neguiolidas/funnelate
+/plugin install funnelate@funnelate
+```
+
+To set it up by hand, see `client/ssh_config.example`.
 
 ## Day to day
 
 | | |
 |---|---|
 | `sudo bash check.sh <user>` | read-only health check; proves the chain again |
+| `sudo bash handoff.sh '<seal key>' '<ssh key>'` | gives the agent its connection data, encrypted; replaces its SSH key if it is a new one |
 | `sudo bash uninstall.sh <user>` | removes the Funnel path first, then everything setup created |
 
 ## Docs

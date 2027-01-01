@@ -82,7 +82,7 @@ Alguns ambientes cortam toda porta que não seja a 443, sem avisar. Se a 8443 fa
 ## Segredos
 
 - O caminho da Funnel é gerado na própria máquina e vai direto para o cofre do agente. Nunca passa por mensagem nem por linha de comando.
-- Se o agente não tem cofre, ele pode receber o caminho cifrado para uma chave dele. O passo a passo com `openssl` está em [OPERATIONS.md](OPERATIONS.md#hand-the-secrets-to-the-agent).
+- Se o agente não tem cofre, ele pode receber o caminho cifrado para uma chave dele. O `handoff.sh` faz isso: numa linha só vão host, porta, conta, fingerprint e caminho. O passo a passo com `openssl` está em [OPERATIONS.md](OPERATIONS.md#hand-the-secrets-to-the-agent).
 - A chave privada do agente fica no cofre. O dono vê só a chave pública.
 - O agente confere o fingerprint da host key em toda conexão (por exemplo, com `KnownHostsCommand`, que só aceita o fingerprint conhecido).
 
@@ -92,7 +92,15 @@ Quando o setup para nas verificações, nada foi instalado. Só ficam a conta e 
 
 ## Agente em máquina temporária
 
-Muitos agentes rodam em máquinas que são trocadas de tempos em tempos, e a chave SSH, a `seal.key` e o caminho somem junto. Não precisa reinstalar:
+Muitos agentes rodam em máquinas que são trocadas de tempos em tempos, e a chave SSH, a `seal.key` e o caminho somem junto. Não precisa reinstalar. O agente roda `node client/funnelate.js request`, e o dono roda na máquina o comando que aparece:
+
+```bash
+sudo bash /opt/funnelate/handoff.sh '<seal key>' '<chave pública SSH do agente>'
+```
+
+Ele troca a chave SSH e devolve uma linha cifrada, que pode ir pelo chat. A pasta `client/` também é um plugin do Claude, com uma skill que conduz o agente por esses passos. Para instalar, adicione `Neguiolidas/funnelate` como marketplace e instale o `funnelate` por ele.
+
+À mão:
 
 1. O agente cria as duas chaves de novo e manda as partes públicas.
 2. O dono troca a chave na máquina:

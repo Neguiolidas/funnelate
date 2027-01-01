@@ -1,0 +1,15 @@
+{
+  "name": "funnelate",
+  "description": "SSH for AI agents that can only reach your machine over HTTPS.",
+  "owner": { "name": "Neguiolidas", "url": "https://github.com/Neguiolidas" },
+  "plugins": [
+    {
+      "name": "funnelate",
+      "version": "0.3.0",
+      "source": "./client",
+      "description": "SSH into your Linux machine from an AI agent's sandbox that only lets HTTPS out. Needs funnelate installed on the machine.",
+      "homepage": "https://github.com/Neguiolidas/funnelate",
+      "license": "Apache-2.0"
+    }
+  ]
+}

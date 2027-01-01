@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+- **Claude plugin** in `client/`: the client, a skill that takes an agent from no keys to a checked login, and `funnelate.js`, the script that does the mechanical parts (test the way out, create the keys, print the owner's command, open the encrypted line, write the ssh config, run the first-login checklist). The repository is its own plugin marketplace: `Neguiolidas/funnelate`.
+- **`handoff.sh`**: one command for the owner. It encrypts the host, port, account, host key fingerprint and path to the agent's seal key, and authorizes the agent's new SSH key if it changed. Works with installs from 0.1.0 on; nothing has to be reinstalled.
+
 ## 0.2.1 (2027-01-01)
 
 - Fixed: after setup stopped at its checks, or after an uninstall, `install.sh` sent you to `uninstall.sh`, which refused for lack of a manifest. It now sees that nothing is installed and offers to replace the config.
