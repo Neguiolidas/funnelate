@@ -13,7 +13,18 @@ from test_http_bridge import ROOT, load_bridge
 SSHD = shutil.which("sshd", path=os.environ.get("PATH", "") + ":/usr/sbin")
 NEEDED = [SSHD] + [shutil.which(c) for c in ("ssh", "ssh-keygen", "openssl", "node")]
 SECRET = "/h" + "Zz9" * 13 + "q"
-PORT = 8443
+
+
+def free_port():
+    for p in (8443, 10000):              # the clients take only Funnel's ports, and a machine in use may have one taken
+        with socket.socket() as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try: s.bind(("127.0.0.1", p)); return p
+            except OSError: pass
+    raise SystemExit("the tests need 127.0.0.1:8443 or 127.0.0.1:10000 free")
+
+
+PORT = free_port()
 
 
 class Server(socketserver.ThreadingMixIn, socketserver.TCPServer):
@@ -262,13 +273,13 @@ class Login(ClientCase):
                 out += os.read(fd, 4096)
         time.sleep(0.2)
         os.write(fd, b"tty; echo rea''dy\n")
-        until(rb"/dev/pts/\d+[\s\S]*[\n ]ready\r")
+        until(rb"/dev/pts/\d+\s*ready\r")          # the tty of uutils (Ubuntu 26.04) prints no newline
         os.write(fd, b"sleep 60\n")
         until(rb"sleep 60\r\n")
         time.sleep(0.3)
         os.write(fd, b"\x03")                      # Ctrl-C interrupts the command, not the session
         os.write(fd, b"echo sti''ll here\n")
-        until(rb"[\n ]still here\r")
+        until(rb"still here\r")                    # the echo of what was typed has quotes in it
         os.write(fd, b"exit 5\n")
         self.assertEqual(p.wait(20), 5)
         os.close(fd)
@@ -372,7 +383,7 @@ class Proxy(ClientCase):
         t = time.monotonic()
         r = self.ssh("true", env=self.env(self.proxy(status=403)))
         self.assertEqual(r.returncode, 255)
-        self.assertIn(b"proxy refused localhost:8443 (HTTP 403)", r.stderr)
+        self.assertIn(f"proxy refused localhost:{PORT} (HTTP 403)".encode(), r.stderr)
         self.assertLess(time.monotonic() - t, 5)           # a policy answer is not retried
 
     def test_no_proxy(self):

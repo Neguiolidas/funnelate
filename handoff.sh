@@ -6,6 +6,9 @@
 # The one line this prints, "funnelate1:...", opens only with the agent's private seal key.
 set -Eeuo pipefail
 umask 077
+# root runs nothing that the caller's environment chose, even under "sudo -E"
+PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH
+unset CDPATH TMPDIR OPENSSL_CONF OPENSSL_MODULES OPENSSL_ENGINES
 fail() { echo "STOP: $*" >&2; exit 1; }
 trusted() { [ ! -L "$1" ] && [ "$(stat -c %u "$1")" = 0 ] && [ $(( 0$(stat -c %a "$1") & 022 )) = 0 ]; }
 [ "$(id -u)" = 0 ] || fail "run with sudo"
@@ -41,13 +44,17 @@ P=$(cat "$F"); [[ $P =~ ^/[A-Za-z0-9_-]{24,64}$ ]] || fail "$F does not hold a p
 LINE=$(printf '%s %s %s %s %s %s' "$HOST" "$PF" "$TR" "$U" "$FP" "$P" | openssl pkeyutl -encrypt -pubin -keyform DER -inkey "$TMP/seal" -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0) || fail "could not encrypt"
 
 # ---------- 2. The key, only if it is another one ----------
+# The config goes first: if the second step fails, the old key still logs in and running this again finishes the job.
 OLD=$(ssh-keygen -lf "$AK") || fail "could not read $AK"
-if [ "$(cut -d' ' -f2 <<<"$OLD")" != "$(cut -d' ' -f2 <<<"$NEW")" ]; then
+WAS=$(conf AGENT_KEY | ssh-keygen -lf /dev/stdin 2>/dev/null) || WAS=
+fp() { cut -d' ' -f2 <<<"$1"; }
+if [ "$(fp "$OLD")" != "$(fp "$NEW")" ] || [ "$(fp "$WAS")" != "$(fp "$NEW")" ]; then
   N=$(mktemp "$KD/.new.XXXXXX"); printf 'restrict,pty %s\n' "$KEY" > "$N"; chmod 644 "$N"
   C=$(mktemp "$CONF.new.XXXXXX"); K=$KEY awk '/^AGENT_KEY=/ { print "AGENT_KEY=" ENVIRON["K"]; n++; next } { print } END { exit n != 1 }' "$CONF" > "$C" || fail "$CONF does not have exactly one AGENT_KEY"
-  mv -f -- "$N" "$AK"; N=
-  mv -f -- "$C" "$CONF" || fail "the new key is authorized, but AGENT_KEY in $CONF still has the old one; fix it by hand"
+  mv -f -- "$C" "$CONF" || fail "could not write $CONF; nothing was changed"
   C=
+  mv -f -- "$N" "$AK" || fail "could not write $AK: the old key still logs in. Run this again; it finishes the job"
+  N=
   echo "Agent key of $U replaced. The old one no longer logs in; a session it already had open stays open."
   echo "  old: $OLD"
   echo "  new: $NEW"

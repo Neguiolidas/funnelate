@@ -31,6 +31,8 @@ class Case(ClientCase):
         s = text(ROOT / "handoff.sh")
         for p in ("/etc/funnelate", "/etc/ssh", "/root/funnelate"):
             s = s.replace(p, f"{t}{p}")
+        self.assertEqual(s.count("\nPATH=/"), 1)
+        s = s.replace("\nPATH=/", f"\nPATH={t}/bin:/")       # handoff.sh ignores the caller's PATH, so the stubs go in its own
         (t / "repo/handoff.sh").write_text(s)
         self.stub(HOST + ".")
         self.conf = t / f"etc/funnelate/{USER}.conf"
@@ -64,9 +66,9 @@ class Case(ClientCase):
         self.assertEqual(rc, 0, out)
         return re.search(r"handoff\.sh '([^']+)' '([^']+)'", out).groups()
 
-    def owner(self, *a):
+    def owner(self, *a, **env):
         r = subprocess.run(["bash", self.top / "repo/handoff.sh", *a], capture_output=True, text=True, timeout=30,
-                           env=dict(os.environ, PATH=f"{self.top}/bin:{os.environ['PATH']}"))
+                           env=dict(os.environ, **env))
         return r.returncode, r.stdout + r.stderr
 
     def unchanged(self):
@@ -121,6 +123,20 @@ class Handoff(Case):
         self.assertEqual(rc, 1)
         self.assertIn("BAD  forwarding from here", out); self.assertIn("BAD  forwarding from there", out)
 
+    def test_check_says_when_there_is_no_sudo(self):
+        conf = self.tmp / "sshd.conf"; before = text(conf)
+        few = self.top / "few"; few.mkdir()
+        for name in ("id", "sh"):
+            (few / name).symlink_to(shutil.which(name))
+        rc, out = self.owner(*self.keys()); self.agent("open", stdin=out)
+        conf.write_text(before + f"SetEnv PATH={few}\n")
+        self.sshd.send_signal(signal.SIGHUP); time.sleep(0.5)
+        try:
+            rc, out = self.agent("check")
+        finally:
+            conf.write_text(before); self.sshd.send_signal(signal.SIGHUP); time.sleep(0.5)
+        self.assertIn("there is no sudo", out); self.assertNotIn("sudo refused", out); self.assertIn("Ready", out)
+
     def test_replaced_sandbox_gets_in_and_the_old_one_does_not(self):
         for home in (self.top / "first", self.top / "second"):
             rc, out = self.owner(*self.keys(home)); self.assertEqual(rc, 0, out)
@@ -137,6 +153,36 @@ class Handoff(Case):
         rc, out = self.owner("-u", USER, *k)
         self.assertEqual(rc, 0, out); self.assertIn("unchanged", out); self.assertIn("funnelate1:", out)
         check()
+
+    def test_runs_nothing_from_the_callers_environment(self):
+        evil = self.top / "evil"; evil.mkdir()
+        for name in ("openssl", "tailscale", "ssh-keygen", "python3", "stat", "cut", "mktemp", "mv"):
+            (evil / name).write_text(f"#!/bin/sh\ntouch {evil}/RAN\n"); (evil / name).chmod(0o755)
+        (evil / "openssl.cnf").write_text("openssl_conf = missing_section\n")
+        k = self.keys()
+        rc, out = self.owner(*k, PATH=f"{evil}:{os.environ['PATH']}", OPENSSL_CONF=f"{evil}/openssl.cnf", TMPDIR=f"{evil}/none")
+        self.assertEqual(rc, 0, out); self.assertFalse((evil / "RAN").exists())
+
+    def test_interrupted_between_the_two_files(self):
+        k = self.keys()
+        mv = self.top / "bin/mv"
+        for target, conf_changes in ((self.conf, False), (self.authorized, True)):
+            before = text(self.conf), text(self.authorized)
+            mv.write_text(f'#!/bin/sh\nfor a; do :; done\n[ "$a" = "{target}" ] && exit 1\nexec /bin/mv "$@"\n'); mv.chmod(0o755)
+            rc, out = self.owner(*k)
+            self.assertEqual(rc, 1, out); self.assertNotIn("funnelate1:", out)
+            self.assertEqual(text(self.conf) != before[0], conf_changes)
+            self.assertEqual(text(self.authorized), before[1])           # the old key still logs in
+            self.assertEqual([p.name for p in self.authorized.parent.iterdir()], [USER])
+        mv.unlink()
+        rc, out = self.owner(*k); self.assertEqual(rc, 0, out)           # the same command finishes the job
+        self.assertEqual(text(self.authorized), f"restrict,pty {k[1]}\n"); self.assertIn(f"AGENT_KEY={k[1]}\n", text(self.conf))
+
+    def test_config_left_with_another_key_is_fixed(self):
+        k = self.keys(); self.owner(*k)
+        self.conf.write_text(re.sub("AGENT_KEY=.*", "AGENT_KEY=" + text(self.tmp / "agent.pub").strip(), text(self.conf)))
+        rc, out = self.owner(*k); self.assertEqual(rc, 0, out)
+        self.assertIn(f"AGENT_KEY={k[1]}\n", text(self.conf))
 
     def test_bad_arguments_change_nothing(self):
         seal, ssh = self.keys()
@@ -200,6 +246,29 @@ class Agent(Case):
 
     def test_request_keeps_the_keys(self):
         self.assertEqual(self.keys(), self.keys())
+
+    def test_leftovers_of_a_killed_run(self):
+        rc, line = self.owner(*self.keys())
+        for name in ("path", "connection.json", "config"):
+            (self.home / f"{name}.new").write_text("half")
+        rc, out = self.agent("open", stdin=line); self.assertEqual(rc, 0, out)
+        self.assertEqual([p.name for p in self.home.glob("*.new")], [])
+
+    def test_the_owners_command_runs_the_release_not_main(self):
+        v = "v" + json.loads(text(ROOT / "client/.claude-plugin/plugin.json"))["version"]
+        rc, out = self.agent("request")
+        command = re.search(r"^sudo git -C .*$", out, re.M).group(0)
+        self.assertNotRegex(out, r"\bpull\b|\bmain\b"); self.assertIn(f"git clone -b {v} ", out)
+        origin, copy = self.top / "origin", self.top / "copy"
+        git = lambda *a: subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@x", *a], check=True, capture_output=True)
+        commit = lambda words: ((origin / "handoff.sh").write_text(f"echo {words}\n"), git("-C", origin, "add", "."), git("-C", origin, "commit", "-m", words))
+        origin.mkdir(); git("init", "-q", "-b", "main", origin); commit("installed"); git("clone", "-q", origin, copy)
+        commit("release"); git("-C", origin, "tag", v); commit("later")
+        r = subprocess.run(["bash", "-c", command.replace("sudo ", "").replace("/opt/funnelate", str(copy))], capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout), (0, "release\n"), r.stderr)
+        git("-C", origin, "tag", "-f", v)                                # a release that moved is refused
+        r = subprocess.run(["bash", "-c", command.replace("sudo ", "").replace("/opt/funnelate", str(copy))], capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0); self.assertNotIn("later", r.stdout)
 
     def test_not_inside_a_repository(self):
         (self.top / "work/.git").mkdir(parents=True)

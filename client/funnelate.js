@@ -18,10 +18,12 @@ const KEY = at('id_ed25519'), SEAL = at('seal.key'), SECRET = at('path'), CONNEC
 const has = (f) => fs.existsSync(f);
 const run = (cmd, args, opts = {}) => spawnSync(cmd, args, { encoding: 'utf8', ...opts });
 const HOST = /^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/, PORT = /^(443|8443|10000)$/;
+const VERSION = JSON.parse(fs.readFileSync(path.join(__dirname, '.claude-plugin', 'plugin.json'), 'utf8')).version;
 const me = `node ${JSON.stringify(__filename)}`;
 
 function write(file, text) {             // whole or not at all
-  const tmp = `${file}.${process.pid}`;
+  const tmp = `${file}.new`;
+  fs.rmSync(tmp, { force: true });       // left by a run that was killed
   fs.writeFileSync(tmp, text, { mode: 0o600, flag: 'wx' });
   fs.renameSync(tmp, file);
 }
@@ -74,11 +76,11 @@ function request() {
   const seal = crypto.createPublicKey(fs.readFileSync(SEAL)).export({ type: 'spki', format: 'der' }).toString('base64');
   say('Everything below is public and can go in a chat.', '',
     '=== A. Only if funnelate is NOT installed on the machine yet: the owner runs this first', '',
-    'sudo git clone https://github.com/Neguiolidas/funnelate /opt/funnelate && cd /opt/funnelate && sudo bash install.sh', '',
+    `sudo git clone -b v${VERSION} https://github.com/Neguiolidas/funnelate /opt/funnelate && cd /opt/funnelate && sudo bash install.sh`, '',
     'and pastes this when the installer asks for the agent\'s public key:', '', ssh, '',
     '=== B. Always: the owner runs this on the machine', '',
-    `sudo git -C /opt/funnelate pull --ff-only && sudo bash /opt/funnelate/handoff.sh '${seal}' '${ssh}'`, '',
-    'It updates funnelate\'s own scripts, makes this the ONLY key that logs in to the agent account, and prints a line',
+    `sudo git -C /opt/funnelate fetch -q origin tag v${VERSION} && sudo git -C /opt/funnelate checkout -q v${VERSION} && sudo bash /opt/funnelate/handoff.sh '${seal}' '${ssh}'`, '',
+    'It puts funnelate\'s own scripts at release ' + VERSION + ', makes this the ONLY key that logs in to the agent account, and prints a line',
     'that starts with "funnelate1:" for the owner to send back. Whoever used that account with another key loses it.', '',
     `NEXT, with the owner's answer: ${me} open <<'EOF'`, 'funnelate1:...', 'EOF');
 }
@@ -126,7 +128,7 @@ function check() {
   const c = config();
   if (c.transport === 'websocket' && typeof WebSocket !== 'function') die(`this machine uses the WebSocket transport, which needs Node 22 or newer (this is ${process.version})`);
   const ssh = (...a) => run('ssh', ['-F', CONFIG, ...a], { input: '', timeout: 150e3 });
-  const first = ssh('box', 'id -un && id -Gn && { LC_ALL=C sudo -n -l >/dev/null 2>&1 && echo SUDO || echo nosudo; }');
+  const first = ssh('box', 'id -un && id -Gn && if ! command -v sudo >/dev/null; then echo none; elif LC_ALL=C sudo -n -l >/dev/null 2>&1; then echo allowed; else echo refused; fi');
   if (first.status !== 0) {
     const why = first.stderr.trim() || 'no answer';
     const hint = /Permission denied/.test(why) ? 'The machine does not know this key. Run "request" and have the owner run handoff.sh.'
@@ -140,7 +142,7 @@ function check() {
   const line = (ok, text) => { say(`${ok ? 'ok  ' : 'BAD '} ${text}`); if (!ok) bad.push(text); };
   line(user === c.user, `logged in as ${user}, and the host key is the pinned one`);
   line(groups.split(' ').every((g) => g === user || g === 'users'), `groups: ${groups}`);
-  line(sudo === 'nosudo', sudo === 'nosudo' ? 'sudo refused' : 'sudo is allowed for this account');
+  line(sudo === 'refused' || sudo === 'none', { refused: 'sudo refused', none: 'there is no sudo on that machine, so nothing to refuse', allowed: 'sudo is allowed for this account' }[sudo] || 'could not tell whether sudo is allowed');
   // -L and -D open the same kind of channel as -W. "open failed" alone is not enough: it is also what a closed port says
   const w = ssh('-o', 'LogLevel=INFO', '-W', '127.0.0.1:22', 'box'), r = ssh('-o', 'ExitOnForwardFailure=yes', '-R', '0:127.0.0.1:9', 'box', 'true');
   line(w.status !== 0 && /administratively prohibited/.test(w.stderr), 'forwarding from here (-W, -L, -D) refused');
